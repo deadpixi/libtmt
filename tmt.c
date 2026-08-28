@@ -43,13 +43,21 @@
 #define CB(vt, m, a) ((vt)->cb? (vt)->cb(m, vt, a, (vt)->p) : (void)0)
 #define INESC ((vt)->state)
 
+#define paste(a, b) paste1(a, b)
+#define paste1(a, b) a ## b
+
 #define COMMON_VARS             \
     TMTSCREEN *s = &vt->screen; \
     TMTPOINT *c = &vt->curs;    \
     TMTLINE *l = CLINE(vt);     \
     TMTCHAR *t = vt->tabs->chars
 
-#define HANDLER(name) static void name (TMT *vt) { COMMON_VARS; 
+#define HANDLER(name) \
+    static void paste(name, _do)(TMT *vt, TMTSCREEN*, TMTPOINT*, TMTLINE*, TMTCHAR*); \
+    static void name(TMT *vt) { \
+        paste(name, _do)(vt, &vt->screen, &vt->curs, CLINE(vt), vt->tabs->chars); \
+    } \
+    static void paste(name, _do)(TMT *vt, TMTSCREEN* s, TMTPOINT* c, TMTLINE* l, TMTCHAR* t)
 
 struct TMT{
     TMTPOINT curs, oldcurs;
@@ -154,7 +162,7 @@ scrdn(TMT *vt, size_t r, size_t n)
     }
 }
 
-HANDLER(ed)
+HANDLER(ed) {
     size_t b = 0;
     size_t e = s->nline;
 
@@ -168,7 +176,7 @@ HANDLER(ed)
     clearlines(vt, b, e - b);
 }
 
-HANDLER(ich)
+HANDLER(ich) {
     size_t n = P1(0); /* XXX use MAX */
     if (n > s->ncol - c->c - 1) n = s->ncol - c->c - 1;
 
@@ -178,7 +186,7 @@ HANDLER(ich)
     clearline(vt, l, c->c, n);
 }
 
-HANDLER(dch)
+HANDLER(dch) {
     size_t n = P1(0); /* XXX use MAX */
     if (n > s->ncol - c->c) n = s->ncol - c->c;
     else if (n == 0) return;
@@ -193,7 +201,7 @@ HANDLER(dch)
      */
 }
 
-HANDLER(el)
+HANDLER(el) {
     switch (P0(0)){
         case 0: clearline(vt, l, c->c, vt->screen.ncol);         break;
         case 1: clearline(vt, l, 0, MIN(c->c + 1, s->ncol - 1)); break;
@@ -201,7 +209,7 @@ HANDLER(el)
     }
 }
 
-HANDLER(sgr)
+HANDLER(sgr) {
     #define FGBG(c) *(P0(i) < 40? &vt->attrs.fg : &vt->attrs.bg) = c
     for (size_t i = 0; i < vt->npar; i++) switch (P0(i)){
         case  0: vt->attrs                    = defattrs;   break;
@@ -224,31 +232,31 @@ HANDLER(sgr)
     }
 }
 
-HANDLER(rep)
+HANDLER(rep) {
     if (!c->c) return;
     wchar_t r = l->chars[c->c - 1].c;
     for (size_t i = 0; i < P1(0); i++)
         writecharatcurs(vt, r);
 }
 
-HANDLER(dsr)
+HANDLER(dsr) {
     char r[BUF_MAX + 1] = {0};
     snprintf(r, BUF_MAX, "\033[%zd;%zdR", c->r + 1, c->c + 1);
     CB(vt, TMT_MSG_ANSWER, (const char *)r);
 }
 
-HANDLER(resetparser)
+HANDLER(resetparser) {
     memset(vt->pars, 0, sizeof(vt->pars));
     vt->state = vt->npar = vt->arg = vt->ignored = (bool)0;
 }
 
-HANDLER(consumearg)
+HANDLER(consumearg) {
     if (vt->npar < PAR_MAX)
         vt->pars[vt->npar++] = vt->arg;
     vt->arg = 0;
 }
 
-HANDLER(fixcursor)
+HANDLER(fixcursor) {
     c->r = MIN(c->r, s->nline - 1);
     c->c = MIN(c->c, s->ncol - 1);
 }
